@@ -19,6 +19,9 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
+import org.apache.pdfbox.Loader;
+import org.apache.pdfbox.pdmodel.PDDocument;
+import org.apache.pdfbox.text.PDFTextStripper;
 
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -132,7 +135,22 @@ public class DocumentServiceImpl implements DocumentService {
             documentRepository.saveAndFlush(document);
 
             byte[] fileBytes = fileStorageService.readBytes(document.getStoredFilename());
-            String rawText = new String(fileBytes, StandardCharsets.UTF_8);
+            String rawText;
+
+            if (document.getDocumentType() == DocumentType.PDF) {
+                try (PDDocument pdDocument = Loader.loadPDF(fileBytes)) {
+                    PDFTextStripper stripper = new PDFTextStripper();
+                    rawText = stripper.getText(pdDocument);
+                }
+            } else {
+                rawText = new String(fileBytes, StandardCharsets.UTF_8);
+            }
+
+            if (rawText == null || rawText.isBlank()) {
+                log.warn("Extracted empty text from document {}", id);
+                document.markIndexed(0);
+                return DocumentResponse.fromEntity(documentRepository.save(document));
+            }
 
             List<String> textChunks = splitTextIntoChunks(rawText, chunkSize, chunkOverlap);
 
@@ -180,7 +198,7 @@ public class DocumentServiceImpl implements DocumentService {
     }
 
     private boolean isTextExtractable(DocumentType type) {
-        return type == DocumentType.TXT || type == DocumentType.MARKDOWN || type == DocumentType.CSV;
+        return type == DocumentType.TXT || type == DocumentType.MARKDOWN || type == DocumentType.CSV || type == DocumentType.PDF;
     }
 
     private List<String> splitTextIntoChunks(String text, int size, int overlap) {
