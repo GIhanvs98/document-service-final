@@ -142,6 +142,8 @@ public class DocumentServiceImpl implements DocumentService {
                     PDFTextStripper stripper = new PDFTextStripper();
                     rawText = stripper.getText(pdDocument);
                 }
+            } else if (document.getDocumentType() == DocumentType.DOCX) {
+                rawText = extractDocxText(fileBytes);
             } else {
                 rawText = new String(fileBytes, StandardCharsets.UTF_8);
             }
@@ -198,7 +200,28 @@ public class DocumentServiceImpl implements DocumentService {
     }
 
     private boolean isTextExtractable(DocumentType type) {
-        return type == DocumentType.TXT || type == DocumentType.MARKDOWN || type == DocumentType.CSV || type == DocumentType.PDF;
+        return type == DocumentType.TXT || type == DocumentType.MARKDOWN || type == DocumentType.CSV
+                || type == DocumentType.PDF || type == DocumentType.DOCX;
+    }
+
+    private String extractDocxText(byte[] fileBytes) throws Exception {
+        try (java.util.zip.ZipInputStream zis = new java.util.zip.ZipInputStream(new java.io.ByteArrayInputStream(fileBytes))) {
+            java.util.zip.ZipEntry entry;
+            while ((entry = zis.getNextEntry()) != null) {
+                if ("word/document.xml".equals(entry.getName())) {
+                    javax.xml.parsers.DocumentBuilderFactory factory = javax.xml.parsers.DocumentBuilderFactory.newInstance();
+                    factory.setNamespaceAware(true);
+                    org.w3c.dom.Document xmlDoc = factory.newDocumentBuilder().parse(zis);
+                    org.w3c.dom.NodeList textNodes = xmlDoc.getElementsByTagNameNS("*", "t");
+                    StringBuilder sb = new StringBuilder();
+                    for (int i = 0; i < textNodes.getLength(); i++) {
+                        sb.append(textNodes.item(i).getTextContent()).append(" ");
+                    }
+                    return sb.toString().trim();
+                }
+            }
+        }
+        return "";
     }
 
     private List<String> splitTextIntoChunks(String text, int size, int overlap) {
